@@ -29,8 +29,11 @@ export function parseSignal(raw: Record<string, unknown>): TradeSignal {
   if (!/^0x[0-9a-fA-F]{40}$/.test(tokenIn)) throw new Error("invalid tokenIn");
   if (!/^0x[0-9a-fA-F]{40}$/.test(tokenOut)) throw new Error("invalid tokenOut");
   const sizeBps = Number(raw.sizeBps);
-  if (!Number.isInteger(sizeBps) || sizeBps <= 0 || sizeBps > 1000) {
-    throw new Error("sizeBps must be 1..1000");
+  const sellingToQuote =
+    tokenOut.toLowerCase() === "0x779ded0c9e1022225f8e0630b35a9b54be713736";
+  const maxBps = sellingToQuote ? 10_000 : 1000;
+  if (!Number.isInteger(sizeBps) || sizeBps <= 0 || sizeBps > maxBps) {
+    throw new Error(sellingToQuote ? "sell sizeBps must be 1..10000" : "buy sizeBps must be 1..1000");
   }
   return {
     caller: caller as Hex,

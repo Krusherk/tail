@@ -27,7 +27,7 @@ SwapRouter02 `factory()` returned the Uniswap v3 factory and `WETH9()` returned 
 - `CallerRegistry` — stores `keccak256(publicKey)` and a USD₮0 bond. Bond below `minBond` cannot take followers.
 - `TailFactory` — deploys one EIP-1167 vault per follower.
 - `TailVault` — follower funds, copy execution, loss limit, slippage, fees, withdraw.
-- `UniswapV3Adapter` — SwapRouter02 adapter. Picks the deepest live fee-tier pool and skips zero-liquidity pools.
+- `RouteAdapter` — routes a swap across Uniswap v2/v3/v4, PotatoSwap v2/v3, and DYORSwap v2. Uses a direct pool when it quotes better, otherwise USD₮0 <-> WOKB <-> token.
 - `TailExecutor` — permissionless submit path. Pays gas only.
 
 ## Rules
@@ -41,13 +41,27 @@ Each vault stores `lastNonce`. A nonce must be strictly greater than the last on
 Follower defaults and caps:
 
 - max loss 20% of cost basis: copying stops and the vault exits to USD₮0
-- copied trade size at most 10% of vault NAV
-- skip a non-quote token if adapter liquidity is below the follower threshold
-- `minOut` is 3% below the adapter quote
+- buys are capped at 10% of vault NAV; sells may close up to 100% of the token balance
+- buys skip a token below the follower liquidity threshold; sells are not skipped for liquidity
+- `minOut` is 3% below the adapter quote on buys and sells
 
 Fees apply only to profit above the high-water mark: 10% to the caller, 2% to the treasury.
 
-Bond: one balance per caller. On unfollow or `settle()`, if vault NAV is below cost basis, the registry pays `min(loss, remainingBond)` to that follower. Payout is first come, first served. Bond cannot be withdrawn while the caller still has followers.
+Bond: one balance per caller. Default `MIN_BOND` is 0.15 USD₮0 and can be overridden at deploy. On unfollow or `settle()`, a loss is recorded. When the caller has no followers left, the remaining bond is split pro rata by recorded loss. Bond cannot be withdrawn while the caller still has followers.
+
+## Routes verified onchain
+
+The adapter quotes every supported direct pool and every WOKB hop, then swaps the best quote. Fork tests bought with 10% of a 1 USD₮0 vault and sold 100% back to USD₮0.
+
+| Token | Markets verified onchain |
+| --- | --- |
+| VECT `0xB415e2B53BC2AD3623BbbdB1384D70572Da1698b` | Uniswap v2 VECT/WOKB `0xb1ADAdD801bf0A6eB2eeB2700b1595195771d283`; Uniswap v4 VECT/USD₮0 pools also have liquidity |
+| XENO `0x69D144E18322B8e128C881F0947c76D4001fC9E9` | Uniswap v4 XENO/USD₮0 fee 50000, tick spacing 500, hooks `0x0`, pool id `0x5a8e0ea860e74dc0c7232d1b9037f42d1434ab02a6d24aa73004cc372acfe38d` |
+| XDOG `0x0cc24c51BF89c00c5afFBfCf5E856C25ecBdb48e` | DYORSwap v2 XDOG/WOKB `0x3Ea2a2F97A8BF3bbb1a3539bce45c612982EA9bF`; PotatoSwap v2 XDOG/WOKB; Uniswap v4 XDOG/USD₮0 |
+| XLAUNCH `0xBE3e9B9718d9A82Dc557e6A34371d0e93791c0De` | Uniswap v3 XLAUNCH/WOKB 1% `0x70540912a07ae64cd2244B27406229BCCfcfab47` |
+| XXX `0x515BBFD2CCd315d16e1663487a02D49CcDFF0AD4` | Uniswap v3 XXX/WOKB 1% `0x70e2027da716F7Be05d4659fe679c5f1DA87eFdd` |
+
+Verified routers and factories: Uniswap v2 factory `0xDf38F24fE153761634Be942F9d859f3DBA857E95`, Uniswap v2 router `0x182a927119D56008d921126764bF884221b10f59`, Uniswap v4 PoolManager `0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32`, StateView `0x76Fd297e2D437cd7f76d50F01AfE6160f86e9990`, V4Quoter `0x8928074CA1b241D8Ec02815881c1Af11E8bC5219`, PotatoSwap v2 factory `0x630DB8E822805c82Ca40a54daE02dd5aC31f7fcF`, PotatoSwap v3 factory `0xa1415fAe79c4B196d087F02b8aD5a622B8A827E5`, DYORSwap factory `0x2CcaDb1e437AA9cDc741574bDa154686B1F04C09`.
 
 ## Bond example
 
@@ -58,6 +72,7 @@ Caller locks 100 USD₮0. Follower deposits 1,000. After trading, unfollow NAV i
 ```bash
 forge test --match-contract TailTest
 forge test --match-contract TailForkTest --fork-url https://rpc.xlayer.tech
+forge test --match-contract TailMemeForkTest --fork-url https://rpc.xlayer.tech
 node scripts/verify-mldsa.mjs
 ```
 
@@ -83,7 +98,7 @@ Do not deploy from this phase unless you intend to. The script reads `DEPLOYER_P
 forge script script/Deploy.s.sol --rpc-url https://rpc.xlayer.tech --broadcast
 ```
 
-Dry-run on a mainnet fork estimated about 6.93e6 gas for the full script.
+Dry-run on a mainnet fork estimated about 9.79e6 gas for the full script. Default `MIN_BOND` is `150000` (0.15 USD₮0).
 
 ## Backend
 

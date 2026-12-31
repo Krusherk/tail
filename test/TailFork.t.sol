@@ -6,7 +6,7 @@ import {Addresses} from "../src/libraries/Addresses.sol";
 import {CallerRegistry} from "../src/CallerRegistry.sol";
 import {TailFactory} from "../src/TailFactory.sol";
 import {TailVault, TradeSignal} from "../src/TailVault.sol";
-import {UniswapV3Adapter} from "../src/UniswapV3Adapter.sol";
+import {RouteAdapter} from "../src/RouteAdapter.sol";
 import {IERC20} from "../src/interfaces/IERC20.sol";
 import {MockMlDsaPrecompile} from "./mocks/MockMlDsaPrecompile.sol";
 
@@ -14,7 +14,7 @@ import {MockMlDsaPrecompile} from "./mocks/MockMlDsaPrecompile.sol";
 /// (eth_call returns empty), so the precompile is mocked here. Real signature
 /// verification is covered by scripts/verify-mldsa.mjs against live RPC.
 contract TailForkTest is Test {
-    UniswapV3Adapter adapter;
+    RouteAdapter adapter;
     CallerRegistry registry;
     TailFactory factory;
     TailVault vault;
@@ -34,9 +34,7 @@ contract TailForkTest is Test {
             return;
         }
 
-        adapter = new UniswapV3Adapter(
-            Addresses.USDT, Addresses.WOKB, Addresses.UNI_V3_FACTORY, Addresses.UNI_SWAP_ROUTER_02, Addresses.UNI_QUOTER_V2
-        );
+        adapter = new RouteAdapter(Addresses.USDT, Addresses.WOKB);
         registry = new CallerRegistry(Addresses.USDT, 10e6);
         factory = new TailFactory(address(registry), Addresses.USDT, address(adapter), treasury);
         registry.setFactory(address(factory));

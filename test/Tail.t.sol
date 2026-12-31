@@ -196,7 +196,7 @@ contract TailTest is Test {
         uint256 received = usdt.balanceOf(follower) - followerBefore;
         // NAV after exit ~910, cost basis 1000, loss ~90 paid from the 100 bond.
         assertGt(received, 990e6);
-        assertLe(received, 1_000e6);
+        assertLe(received, 1_000e6 + MIN_BOND);
         (, uint128 bond,,) = registry.callers(caller);
         assertLt(bond, MIN_BOND);
         assertEq(factory.vaultOf(follower), address(0));

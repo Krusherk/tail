@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Script, console2} from "forge-std/Script.sol";
 import {Addresses} from "../src/libraries/Addresses.sol";
-import {UniswapV3Adapter} from "../src/UniswapV3Adapter.sol";
+import {RouteAdapter} from "../src/RouteAdapter.sol";
 import {CallerRegistry} from "../src/CallerRegistry.sol";
 import {TailFactory} from "../src/TailFactory.sol";
 import {TailExecutor} from "../src/TailExecutor.sol";
@@ -12,11 +12,9 @@ import {TailExecutor} from "../src/TailExecutor.sol";
 contract EstimateGas is Script {
     function run() external {
         uint256 start = gasleft();
-        UniswapV3Adapter adapter = new UniswapV3Adapter(
-            Addresses.USDT, Addresses.WOKB, Addresses.UNI_V3_FACTORY, Addresses.UNI_SWAP_ROUTER_02, Addresses.UNI_QUOTER_V2
-        );
+        RouteAdapter adapter = new RouteAdapter(Addresses.USDT, Addresses.WOKB);
         uint256 afterAdapter = gasleft();
-        CallerRegistry registry = new CallerRegistry(Addresses.USDT, 10e6);
+        CallerRegistry registry = new CallerRegistry(Addresses.USDT, 150_000);
         uint256 afterRegistry = gasleft();
         TailFactory factory = new TailFactory(address(registry), Addresses.USDT, address(adapter), address(0x7EA));
         uint256 afterFactory = gasleft();

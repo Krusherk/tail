@@ -165,27 +165,33 @@ contract TailVault {
             return;
         }
 
-        if (signal.sizeBps == 0 || signal.sizeBps > MAX_TRADE_BPS) revert TradeTooLarge();
         if (signal.tokenIn == signal.tokenOut) revert BadSignal();
+        bool isBuy = signal.tokenIn == address(usdt);
+        bool isSell = signal.tokenOut == address(usdt) && signal.tokenIn != address(usdt);
+        if (signal.sizeBps == 0) revert TradeTooLarge();
+        if (isBuy && signal.sizeBps > MAX_TRADE_BPS) revert TradeTooLarge();
+        if (!isBuy && !isSell && signal.sizeBps > MAX_TRADE_BPS) revert TradeTooLarge();
+        if (isSell && signal.sizeBps > BPS) revert TradeTooLarge();
 
-        address risky = signal.tokenIn == address(usdt) ? signal.tokenOut : signal.tokenIn;
-        if (risky != address(usdt) && adapter.liquidity(risky) < minLiquidity) {
-            emit Skipped(signal.nonce, "liquidity");
-            return;
+        // Liquidity threshold applies to buys only. Sells must be able to exit.
+        if (isBuy) {
+            address risky = signal.tokenOut;
+            if (risky != address(usdt) && adapter.liquidity(risky) < minLiquidity) {
+                emit Skipped(signal.nonce, "liquidity");
+                return;
+            }
         }
 
-        uint256 amountIn = _tradeAmount(signal.tokenIn, signal.sizeBps, nav);
+        uint256 amountIn = _tradeAmount(signal.tokenIn, signal.sizeBps, nav, isSell);
         if (amountIn == 0) {
             emit Skipped(signal.nonce, "size");
             return;
         }
 
-        // Cap the copied trade at 10% of vault NAV.
-        uint256 tradeValue = amountIn;
-        if (signal.tokenIn != address(usdt)) {
-            (tradeValue,) = adapter.quote(signal.tokenIn, address(usdt), amountIn);
+        if (isBuy) {
+            uint256 tradeValue = amountIn;
+            if (tradeValue > (nav * MAX_TRADE_BPS) / BPS) revert TradeTooLarge();
         }
-        if (tradeValue > (nav * MAX_TRADE_BPS) / BPS) revert TradeTooLarge();
         (uint256 quoted,) = adapter.quote(signal.tokenIn, signal.tokenOut, amountIn);
         if (quoted == 0) {
             emit Skipped(signal.nonce, "quote");
@@ -215,6 +221,8 @@ contract TailVault {
             lossPaid = registry.coverLoss(caller, follower, costBasis - nav);
             nav = usdt.balanceOf(address(this));
         }
+        lossPaid += registry.claimLoss(caller, follower);
+        nav = usdt.balanceOf(address(this));
         costBasis = nav;
         highWaterMark = nav;
         emit Settled(nav, lossPaid, feeCaller, feeProtocol);
@@ -229,14 +237,17 @@ contract TailVault {
 
         uint256 lossPaid;
         if (nav < costBasis) {
-            lossPaid = registry.coverLoss(caller, follower, costBasis - nav);
-            nav = usdt.balanceOf(address(this));
+            registry.coverLoss(caller, follower, costBasis - nav);
         }
 
         copying = false;
         costBasis = 0;
         highWaterMark = 0;
         TailFactory(factory).onUnfollow(follower, caller);
+        // Last follower exit closes the bond round and pays recorded losses pro rata.
+        registry.distribute(caller);
+        lossPaid = registry.claimLoss(caller, follower);
+        nav = usdt.balanceOf(address(this));
         if (nav > 0) usdt.safeTransfer(follower, nav);
         emit Unfollowed(nav, lossPaid, feeCaller, feeProtocol);
     }
@@ -285,8 +296,17 @@ contract TailVault {
         MlDsa.verify(publicKey, signature, signalDigest(signal));
     }
 
-    function _tradeAmount(address tokenIn, uint16 sizeBps, uint256 nav) private returns (uint256 amountIn) {
+    function _tradeAmount(address tokenIn, uint16 sizeBps, uint256 nav, bool isSell)
+        private
+        returns (uint256 amountIn)
+    {
         uint256 bal = IERC20(tokenIn).balanceOf(address(this));
+        if (isSell) {
+            // sizeBps is the share of the token balance to sell. 10000 closes the position.
+            amountIn = (bal * sizeBps) / BPS;
+            if (sizeBps == BPS) amountIn = bal;
+            return amountIn;
+        }
         uint256 targetValue = (nav * sizeBps) / BPS;
         if (tokenIn == address(usdt)) {
             amountIn = targetValue > bal ? bal : targetValue;

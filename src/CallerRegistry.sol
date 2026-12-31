@@ -13,7 +13,8 @@ import {MlDsa} from "./libraries/MlDsa.sol";
 /// - Bond is one USDT balance per caller, shared by that caller's followers.
 /// - When a follower stops following or settles, the vault computes
 ///   loss = max(0, costBasis - navUsdt).
-/// - The registry pays min(loss, remainingBond) to the follower, first come first served.
+/// - Losses are recorded when a follower settles or unfollows.
+/// - When the caller has no followers left, the bond is split pro rata by recorded loss.
 /// - Bond cannot be withdrawn while followerCount > 0.
 contract CallerRegistry {
     using SafeTransfer for IERC20;
@@ -31,6 +32,10 @@ contract CallerRegistry {
     uint256 public immutable minBond;
 
     mapping(address => Caller) public callers;
+    mapping(address => uint256) public totalRecordedLoss;
+    mapping(address => mapping(address => uint256)) public recordedLoss;
+    mapping(address => mapping(address => uint256)) public claimable;
+    mapping(address => address[]) private _claimants;
 
     event CallerRegistered(address indexed caller, bytes32 pkHash, uint256 bond);
     event BondDeposited(address indexed caller, uint256 amount, uint256 bond);
@@ -113,18 +118,58 @@ contract CallerRegistry {
         if (c.followerCount > 0) c.followerCount -= 1;
     }
 
-    /// @notice Pay a follower's realized loss from the caller bond. First come, first served.
+    /// @notice Record a follower loss. Payment waits until the bond round is distributed.
     function coverLoss(address caller, address follower, uint256 loss) external returns (uint256 paid) {
-        // Vaults are clones created by the factory; only a registered vault may request cover.
         if (!_isVault(msg.sender)) revert NotFactory();
         if (loss == 0) return 0;
+        if (recordedLoss[caller][follower] == 0) _claimants[caller].push(follower);
+        recordedLoss[caller][follower] += loss;
+        totalRecordedLoss[caller] += loss;
+        return 0;
+    }
+
+    /// @notice Split the remaining bond across recorded losses. Callable when no followers remain.
+    function distribute(address caller) public returns (uint256 paidTotal) {
         Caller storage c = callers[caller];
+        if (c.followerCount != 0) return 0;
+        uint256 totalLoss = totalRecordedLoss[caller];
         uint256 bond = c.bond;
-        paid = loss > bond ? bond : loss;
+        if (totalLoss == 0 || bond == 0) {
+            _clearRound(caller);
+            return 0;
+        }
+        uint256 payout = bond < totalLoss ? bond : totalLoss;
+        address[] storage list = _claimants[caller];
+        uint256 n = list.length;
+        uint256 assigned;
+        for (uint256 i = 0; i < n; i++) {
+            address follower = list[i];
+            uint256 loss = recordedLoss[caller][follower];
+            uint256 share = i + 1 == n ? payout - assigned : (payout * loss) / totalLoss;
+            assigned += share;
+            claimable[caller][follower] += share;
+            paidTotal += share;
+        }
+        c.bond = uint128(bond - paidTotal);
+        _clearRound(caller);
+    }
+
+    /// @notice Pull a distributed bond share. Anyone can claim for a follower; funds go to the follower.
+    function claimLoss(address caller, address follower) public returns (uint256 paid) {
+        paid = claimable[caller][follower];
         if (paid == 0) return 0;
-        c.bond = uint128(bond - paid);
+        claimable[caller][follower] = 0;
         usdt.safeTransfer(follower, paid);
-        emit LossCovered(caller, follower, paid, c.bond);
+        emit LossCovered(caller, follower, paid, callers[caller].bond);
+    }
+
+    function _clearRound(address caller) private {
+        address[] storage list = _claimants[caller];
+        for (uint256 i = 0; i < list.length; i++) {
+            recordedLoss[caller][list[i]] = 0;
+        }
+        delete _claimants[caller];
+        totalRecordedLoss[caller] = 0;
     }
 
     mapping(address => bool) public isVault;
