@@ -63,7 +63,7 @@ contract TailVault {
     event Skipped(uint256 indexed nonce, bytes32 reason);
     event LossLimitHit(uint256 nav, uint256 floor);
     event Settled(uint256 nav, uint256 lossPaid, uint256 feeCaller, uint256 feeProtocol);
-    event Unfollowed(uint256 paidToFollower, uint256 lossPaid);
+    event Unfollowed(uint256 paidToFollower, uint256 lossPaid, uint256 feeCaller, uint256 feeProtocol);
 
     error AlreadyInitialized();
     error NotFollower();
@@ -238,9 +238,7 @@ contract TailVault {
         highWaterMark = 0;
         TailFactory(factory).onUnfollow(follower, caller);
         if (nav > 0) usdt.safeTransfer(follower, nav);
-        emit Unfollowed(nav, lossPaid);
-        feeCaller;
-        feeProtocol;
+        emit Unfollowed(nav, lossPaid, feeCaller, feeProtocol);
     }
 
     function navUsdt() public returns (uint256 nav) {

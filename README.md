@@ -84,3 +84,35 @@ forge script script/Deploy.s.sol --rpc-url https://rpc.xlayer.tech --broadcast
 ```
 
 Dry-run on a mainnet fork estimated about 6.93e6 gas for the full script.
+
+## Backend
+
+TypeScript service in `backend/`. It does not invent balances or trades. If contract addresses are unset, read endpoints return 503.
+
+- Relayer: `POST /signals` with `{ signal, publicKey, signature }`. Checks the ML-DSA-65 signature locally and against the precompile, checks the registry key hash and each vault nonce, then submits `TailExecutor.execute` for every active follower vault. Retries failed submissions. The relayer key pays gas only.
+- Indexer: reads `CallerRegistered`, `VaultCreated`, vault deposit/withdraw/copy/settle/unfollow events.
+- API:
+  - `GET /health`
+  - `GET /callers` and `GET /callers/:address` — bond, follower count, total deposited, PnL
+  - `GET /vaults/:address` and `GET /followers/:address` — NAV/balance, PnL, fees paid
+  - `GET /trades` — recent `Copied` events with `https://www.oklink.com/xlayer/tx/<hash>`
+  - `POST /index` — sync once
+
+PnL is `nav + withdrawn + feesPaid - totalDeposited`, using live `navUsdt()` and indexed event totals.
+
+```bash
+cd vendor/xlayer-pqc && npm install
+cd ../../backend && npm install
+cp .env.example .env
+# set REGISTRY_ADDRESS, FACTORY_ADDRESS, EXECUTOR_ADDRESS after a real deploy
+# set RELAYER_PRIVATE_KEY only if this process should submit copies
+npm start
+```
+
+`PRECOMPILE_RPC_URL` defaults to `XLAYER_RPC_URL`. Point it at `https://rpc.xlayer.tech` when the execution RPC cannot run the ML-DSA precompile.
+
+```bash
+npm test
+```
+
+Nothing in this phase broadcasts a mainnet deploy.

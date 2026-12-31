@@ -8,6 +8,9 @@ lib/forge-std/.git
 node_modules/
 cli/dist/
 cli/node_modules/
+backend/dist/
+backend/node_modules/
+backend/data/
 
 # Secrets and local env
 .env

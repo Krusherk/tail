@@ -1,0 +1,25 @@
+{
+  "name": "tail-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tail relayer, onchain indexer, and REST API",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx src/index.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "viem": "^2.21.55",
+    "xlayer-pqc": "file:../vendor/xlayer-pqc"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2"
+  }
+}
