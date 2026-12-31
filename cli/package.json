@@ -1,0 +1,19 @@
+{
+  "name": "tail-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Caller CLI for Tail: ML-DSA-65 keygen, trade-signal signing, and permissionless submit",
+  "scripts": {
+    "tail": "tsx src/cli.ts"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "viem": "^2.21.55",
+    "xlayer-pqc": "file:../vendor/xlayer-pqc"
+  }
+}
